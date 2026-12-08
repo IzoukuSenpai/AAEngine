@@ -1,50 +1,31 @@
-# Compatibilité avec les plugins tiers ciblant Nexo
+# Compatibilité avec les autres plugins
 
-Beaucoup de plugins (MythicMobs, MMOItems, ModelEngine, TAB, PlaceholderAPI expansions, Lands, etc.)
-embarquent un hook « Nexo » : ils détectent le plugin par son nom et appellent une poignée
-de méthodes statiques publiques (`NexoItems.itemFromId`, `NexoItems.idFromItem`,
-`NexoBlocks.isCustomBlock`, `NexoFurniture.isFurniture`, events `NexoItemsLoadedEvent`, ...).
+AAEngine n'embarque aucune classe dans le paquet d'un autre plugin et ne déclare aucun `provides` au nom d'un autre plugin. Il ne s'annonce jamais à la place d'un autre plugin et ne remplace aucun plugin existant de façon transparente.
 
-AAEngine doit pouvoir **prendre la place de Nexo** pour ces plugins sans qu'ils soient modifiés.
+La compatibilité passe par trois voies.
 
-## Principe : façade d'API, pas réimplémentation
+## a. L'API et les événements d'AAEngine
 
-Un module dédié `engine-compat-nexo` expose la *surface publique* observée (noms de packages,
-classes, signatures) et délègue chaque appel à l'API AAEngine (`AAEngine.items`, `.blocks`,
-`.furniture`). Il ne contient aucune logique métier ni aucun code copié.
+Les plugins tiers qui veulent utiliser le contenu d'AAEngine s'appuient sur son API publique (`engine-api`, voir la section 29 de la [spécification](../SPECIFICATION.md)) et sur ses événements (section 31). Cette API est la seule surface stable : les classes internes ne sont pas exposées.
 
-```text
-plugin tiers ──> com.nexomc.nexo.api.NexoItems.itemFromId("forest_axe")
-                        │  (façade, engine-compat-nexo)
-                        ▼
-                 AAEngineProvider.get().items.create(Key.key("aaengine:forest_axe"))
-```
+## b. Le convertisseur de configuration
 
-Règles :
+Un convertisseur de configuration est prévu (section 41 de la spécification). **Il n'est pas encore implémenté.**
 
-- la façade est **opt-in** (`compat.nexo.enabled: true`), désactivée par défaut ;
-- le module est chargé uniquement si aucun vrai Nexo n'est présent sur le serveur ;
-- `paper-plugin.yml` déclare `provides: [Nexo]` quand la façade est activée, pour que les
-  `softdepend`/`depend` des plugins tiers soient satisfaits ;
-- les IDs sans namespace reçus par la façade sont résolus dans le namespace `aaengine` ;
-- les events Nexo attendus par les tiers sont re-émis depuis les events AAEngine correspondants ;
-- chaque méthode de façade non supportée lève une erreur claire, jamais un `null` silencieux.
+Il lit les fichiers YAML et les ressources qu'un serveur possède déjà dans ses propres dossiers, selon les formats décrits dans la documentation publique des plugins de contenu existants, et écrit le format AAEngine. Il produit un rapport de ce qui n'a pas pu être converti.
 
-## Clean-room
+Règles de sécurité prévues :
 
-Reproduire une surface d'API publique (noms et signatures) pour l'interopérabilité est
-distinct de copier l'implémentation. Le code de la façade est écrit à partir de la
-documentation publique et des appels observés dans les plugins tiers open source, jamais
-depuis le binaire décompilé. Aucune ressource, texte ou asset du produit observé n'est inclus.
+- chemins confinés au dossier du serveur ;
+- limites de taille et de nombre de fichiers ;
+- aucun téléchargement ;
+- mode simulation par défaut ;
+- rien n'est écrasé : la sortie va dans un dossier dédié et les fichiers existants sont conservés.
 
-## Périmètre initial
+Il n'inspecte aucun jar et ne dépend pas du code des plugins sources.
 
-| Surface | Priorité | Dépend de |
-|---|---|---|
-| `NexoItems` (exists, itemFromId, idFromItem, builderFromItem minimal) | haute | Phase 2 Items |
-| `NexoBlocks` (isCustomBlock, place, remove, customBlockMechanic) | moyenne | Phase 4 Blocks |
-| `NexoFurniture` (isFurniture, place, remove, furnitureMechanic) | moyenne | Phase 5 Furniture |
-| events (items loaded, furniture/block place/break) | moyenne | Phase 2 à 5 |
-| `NexoPack` | basse | Phase 3 Pack |
+## c. Intégrations par l'API publique des plugins tiers
 
-La même approche pourra servir pour une façade Oraxen (`io.th0rgal.oraxen.api.OraxenItems`).
+Les intégrations avec d'autres plugins (protection de territoires, WorldEdit, PlaceholderAPI, ModelEngine, etc.) sont écrites contre l'API publique de chacun et isolées dans des modules `integration-*`. La liste envisagée figure à la section 2.1 de la spécification. Aucune n'est implémentée à ce jour.
+
+Un plugin qui ne propose pas d'intégration avec AAEngine doit passer par la voie (a).

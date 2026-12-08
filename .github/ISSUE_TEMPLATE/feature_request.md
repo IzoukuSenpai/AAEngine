@@ -20,8 +20,8 @@ Other approaches and why they were rejected.
 
 ## Clean-room note
 
-Describe the behavior from public APIs, documentation or runtime observation only. Do not reference proprietary or decompiled source.
+Describe the behavior from public sources only (Minecraft documentation, Paper API, public plugin documentation) or from runtime tests on a Paper server. Do not reference proprietary or decompiled source, or the internals of a third-party binary.
 
 ## Additional context
 
-Links to the relevant sections of `AAENGINE_RECONSTRUCTION.md`, examples, mockups.
+Links to the relevant sections of `SPECIFICATION.md`, examples, mockups.

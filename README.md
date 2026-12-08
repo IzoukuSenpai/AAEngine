@@ -2,23 +2,18 @@
 
 AAEngine is a clean-room Paper/Folia custom-content engine specification and implementation workspace.
 
-Current scope:
+Implemented so far:
 
-- custom items
-- custom blocks
-- furniture
-- mechanics
-- recipes
-- glyphs/fonts/sounds
+- custom items (definitions, transactional reload, `/aaengine give`)
 - resource-pack compilation and publishing
-- version bridges
-- integrations
 
-Start with [`AAENGINE_RECONSTRUCTION.md`](./AAENGINE_RECONSTRUCTION.md).
+The other content areas described in the specification (blocks, furniture, mechanics, recipes, fonts, integrations) are not implemented yet.
+
+Start with [`SPECIFICATION.md`](./SPECIFICATION.md).
 
 ## Clean-room rule
 
-This repository is intended for an independent implementation based on documented behavior, public APIs, runtime observations, and clean-room specifications. Do not commit copied or decompiled proprietary source code.
+This repository is intended for an independent implementation based on public sources: the Minecraft resource pack format and data components, the Paper API, the public documentation of existing plugins, and runtime tests on a Paper server. Do not commit copied or decompiled proprietary source code, or anything taken from the inside of a third-party binary. See section 62 of the specification.
 
 ## Build
 
@@ -36,19 +31,11 @@ Modules:
 - engine-core
 - engine-paper
 - engine-items
-- engine-mechanics
-- engine-blocks
-- engine-furniture
-- engine-recipes
 - engine-pack
-- engine-fonts
-- engine-version-common
-- engine-integrations
-- engine-testkit
 
 See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the module layout, lockfile policy and commit conventions.
 
-See also [docs/compatibility.md](./docs/compatibility.md) for the Nexo API compatibility facade plan, [docs/items.md](./docs/items.md) for the item file format, reload and commands, and [docs/pack.md](./docs/pack.md) for the resource pack pipeline (Minecraft 26.2, pack format 88).
+See also [docs/compatibility.md](./docs/compatibility.md) for how AAEngine approaches compatibility with other plugins (API, planned configuration converter, integrations), [docs/items.md](./docs/items.md) for the item file format, reload and commands, and [docs/pack.md](./docs/pack.md) for the resource pack pipeline (Minecraft 26.2, pack format 88).
 
 ## Resource pack (phase 3)
 

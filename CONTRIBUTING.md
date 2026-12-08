@@ -2,7 +2,7 @@
 
 ## Clean-room rule
 
-AAEngine is an independent implementation. Base your work only on public APIs, official documentation, the specification in `AAENGINE_RECONSTRUCTION.md` and runtime observation. Never commit copied or decompiled proprietary source code. Every pull request must confirm this in its checklist.
+AAEngine is an independent implementation. Base your work only on public sources: the Minecraft resource pack format and data components, the Paper API, the public documentation of existing plugins, the specification in `SPECIFICATION.md`, and runtime tests on a Paper server. Never commit copied or decompiled proprietary source code, and never take names, structures or algorithms from the inside of a third-party binary. AAEngine ships no class in another plugin package and declares no `provides` on behalf of another plugin (see `docs/compatibility.md`). Every pull request must confirm this in its checklist.
 
 ## Prerequisites
 
@@ -29,17 +29,9 @@ All modules are flat at the repository root. Base package is `dev.aaengine.<modu
 | --- | --- | --- |
 | engine-api | dev.aaengine.api | Public API, no internal dependencies |
 | engine-core | dev.aaengine.core | Core runtime, depends on api |
-| engine-paper | dev.aaengine.paper | Paper plugin entry point, wires every module |
-| engine-items | dev.aaengine.items | Custom items |
-| engine-mechanics | dev.aaengine.mechanics | Mechanics |
-| engine-blocks | dev.aaengine.blocks | Custom blocks |
-| engine-furniture | dev.aaengine.furniture | Furniture |
-| engine-recipes | dev.aaengine.recipes | Recipes |
+| engine-paper | dev.aaengine.paper | Paper plugin entry point, wires the other modules |
+| engine-items | dev.aaengine.items | Custom item definitions and loading |
 | engine-pack | dev.aaengine.pack | Resource-pack compilation and publishing |
-| engine-fonts | dev.aaengine.fonts | Glyphs, fonts, sounds |
-| engine-version-common | dev.aaengine.versioncommon | Version bridges |
-| engine-integrations | dev.aaengine.integrations | Third-party integrations |
-| engine-testkit | dev.aaengine.testkit | Test utilities (MockBukkit, JUnit) |
 
 Build conventions live in the included build `build-logic/` (`aaengine.kotlin-library`, `aaengine.paper-plugin`).
 

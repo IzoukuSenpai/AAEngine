@@ -14,7 +14,7 @@ import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 
 /**
- * Lecteur zip strict pour les packs externes (WP0, `docs/itemsadder-compat.md` §3.2, spec §18.3-18.4).
+ * Lecteur zip strict pour les packs externes (WP0, spec §18.3-18.4).
  * L'archive est entièrement en mémoire (bornée) : aucune extraction sur disque, rien n'est exécuté.
  *
  * Contrôles, tous actifs en permanence :

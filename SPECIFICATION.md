@@ -1,136 +1,67 @@
-# AAEngine — Reconstruction technique et plan d’architecture
+# Spécification d'AAEngine
 
-> **Document de travail clean-room** construit à partir de l’observation du binaire `nexo-1.30-dev-6f24f4e35.jar` fourni comme référence comportementale.
+> **Document de conception clean-room.** Il décrit l'architecture qu'AAEngine se donne, à partir de sources publiques uniquement (voir la section 1).
 >
-> Objectif : définir **AAEngine**, un moteur Paper moderne pour items, blocs, furniture, resource packs, recettes, glyphes et compatibilités multi-version, sans publier ni recopier le code source décompilé du produit observé.
+> Objectif : définir **AAEngine**, un moteur de contenu Paper moderne pour items, blocs, meubles, resource packs, recettes, glyphes et support multi-version.
 
 ---
 
 ## 0. Résumé exécutif
 
-AAEngine doit être pensé comme un **moteur de contenu Minecraft côté serveur**, et non comme un simple plugin d’items custom.
+AAEngine est un **moteur de contenu Minecraft côté serveur** (Paper 26.2), et non un simple plugin d'items custom. Il fabrique ce qu'on voit et ce qui existe dans le monde : items, blocs, meubles, glyphes, pack de ressources.
 
-Le binaire étudié montre une architecture composée de plusieurs sous-systèmes fortement liés :
+Il se compose des sous-systèmes suivants :
 
-- registre d’items custom ;
-- système extensible de mechanics ;
-- custom blocks ;
-- furniture et entités d’affichage ;
-- génération / fusion / validation / upload de resource packs ;
-- glyphes et fontes ;
+- registre d'items custom ;
+- mécaniques physiques propres au contenu (bloc, meuble), qui exposent des événements ;
+- blocs custom ;
+- meubles et entités d'affichage ;
+- génération, fusion, validation et publication de resource packs ;
+- glyphes et polices ;
 - recettes custom ;
-- abstraction NMS multi-version ;
-- compatibilités avec des plugins tiers ;
-- mise à jour d’items existants ;
-- système de reload partiel ;
-- scheduling compatible Folia ;
-- import / conversion depuis d’autres moteurs ;
-- serveurs de resource pack multiples, dont self-host et S3.
+- couches d'abstraction par version de Minecraft (version bridges) ;
+- intégrations optionnelles avec des plugins tiers, par leur API publique ;
+- mise à jour des items existants ;
+- reload transactionnel et partiel ;
+- ordonnancement compatible Folia ;
+- convertisseur de configuration depuis d'autres plugins de contenu ;
+- publication du pack par plusieurs backends, dont self-host et S3.
 
-La reconstruction proposée ne doit pas reproduire aveuglément cette structure. AAEngine peut conserver les bons concepts tout en réduisant le couplage, le nombre de singletons globaux, le coût des reloads et la surface d’attaque réseau/fichiers.
+Les mécaniques de gameplay (capacités, effets, coûts, commandes) ne font pas partie du périmètre d'AAEngine : elles relèvent du plugin AAItems (voir l'encadré de la section 9).
 
----
-
-# 1. Empreinte de l’artefact analysé
-
-## 1.1 Métadonnées observées
-
-Artefact :
-
-```text
-nexo-1.30-dev-6f24f4e35.jar
-```
-
-Métadonnées principales :
-
-```text
-Plugin API : Paper
-api-version : 1.21
-Main class : com.nexomc.nexo.NexoPlugin
-Bootstrap : com.nexomc.nexo.NexoBootstrap
-Loader : com.nexomc.nexo.PaperPluginLoader
-Version : 1.30-dev-6f24f4e35
-Folia supported : true
-Langage dominant : Kotlin
-Build : Gradle 9.8.0
-Build JDK : 25
-```
-
-Inventaire :
-
-```text
-Entrées JAR : 2 560
-Classes JVM totales : 2 190
-Classes sous com.nexomc.nexo : 1 410
-```
-
-Le JAR conserve les noms des classes, packages et fichiers source Kotlin dans les métadonnées JVM. Il n’est donc pas fortement obfusqué sur le plan structurel.
-
-## 1.2 Dépendances runtime identifiées
-
-Le JAR déclare notamment :
-
-```text
-Kotlin stdlib 2.4.20
-Spring Expression 6.2.19
-Configurate YAML 4.2.0
-Configurate Kotlin 4.2.0
-mclo Java 2.2.1
-Apache HttpClient 5.4.3
-AWS SDK S3 2.32.4
-```
-
-Le moteur utilise également Paper, Adventure, Brigadier, FastUtil, Creative et une bibliothèque de scheduling Folia.
-
-## 1.3 Compatibilités plugin déclarées
-
-Le descriptor Paper référence des intégrations optionnelles avec notamment :
-
-- AxiomPaper ;
-- BentoBox ;
-- BlockLocker ;
-- Factions ;
-- HuskClaims ;
-- HuskTowns ;
-- Lands ;
-- MMOItems ;
-- ModelEngine ;
-- MythicCrucible ;
-- MythicMobs ;
-- PlaceholderAPI ;
-- PlotSquared ;
-- Spartan ;
-- TAB ;
-- Towny ;
-- ViaBackwards ;
-- ViaRewind ;
-- ViaVersion ;
-- Vulcan ;
-- WorldEdit ;
-- WorldGuard.
-
-AAEngine ne doit pas charger ces intégrations dans le core. Elles devraient être isolées dans des modules `integration-*`.
+Les principes de conception sont : peu de singletons globaux, un coût de reload maîtrisé, une surface d'attaque réseau et fichiers réduite, des modules découplés.
 
 ---
 
-# 2. Vue d’ensemble de l’architecture observée
+# 1. Sources de la spécification
 
-Les plus gros domaines du JAR sont approximativement :
+Cette spécification s'appuie uniquement sur des sources publiques :
+
+- le format de resource pack de Minecraft et les Data Components (notes de version officielles, Minecraft Wiki) ;
+- l'API Paper (Javadoc et documentation officielle), ainsi que Adventure et les autres bibliothèques utilisées, dans leur documentation publique ;
+- la documentation publique des plugins de contenu existants, pour le vocabulaire des configurateurs et les formats de fichiers à convertir (section 41) ;
+- des essais et observations à l'exécution sur un serveur Paper de test, par exemple le comportement d'un serveur vanilla.
+
+Règle : aucun élément de cette spécification ou du code d'AAEngine n'est tiré de code décompilé ni de l'intérieur d'un binaire tiers (classes, paquets, structures internes, protocoles, algorithmes). Voir la section 62 et `CONTRIBUTING.md`.
+
+Chaque décision de conception doit pouvoir être justifiée par une de ces sources ou par un essai documenté.
+
+---
+
+# 2. Vue d'ensemble de l'architecture
+
+Domaines fonctionnels d'AAEngine :
 
 ```text
-nms               ~470 classes
-mechanics         ~312 classes
-pack              ~135 classes
-utils             ~124 classes
-api                ~79 classes
-recipes            ~68 classes
-items              ~38 classes
-compatibilities    ~35 classes
-glyphs             ~29 classes
-commands           ~28 classes
-converter          ~20 classes
-dialog             ~19 classes
-configs            ~17 classes
+config       configuration typée, chargement, validation
+registre     items, blocs, meubles, glyphes, recettes, sons
+mécaniques   mécaniques physiques du contenu (bloc, meuble), événements
+pack         compilation, validation, publication du resource pack
+versions     version bridges, détection de la version de Minecraft
+recettes     codecs et enregistrement des recettes
+glyphes      polices, allocation Unicode, GIF animés
+intégrations modules optionnels contre l'API publique de plugins tiers
+commandes    commandes Brigadier, diagnostics
 ```
 
 Architecture fonctionnelle :
@@ -145,7 +76,8 @@ Architecture fonctionnelle :
        │                         │                         │
        ▼                         ▼                         ▼
 ┌──────────────┐         ┌──────────────┐         ┌──────────────┐
-│ Config Core  │         │ Version/NMS  │         │ Integrations │
+│ Config Core  │         │ Version      │         │ Integrations │
+│              │         │ bridges      │         │              │
 └──────┬───────┘         └──────┬───────┘         └──────────────┘
        │                         │
        ▼                         ▼
@@ -156,13 +88,14 @@ Architecture fonctionnelle :
                            │
                            ▼
                  ┌───────────────────┐
-                 │ Mechanics Engine  │
+                 │ Mécaniques        │
+                 │ physiques + events│
                  └─────────┬─────────┘
                            │
         ┌──────────────────┴───────────────────┐
         ▼                                      ▼
 ┌─────────────────┐                   ┌────────────────────┐
-│ Runtime gameplay │                   │ Resource Pack      │
+│ Runtime          │                   │ Resource Pack      │
 │ events/entities  │                   │ compiler pipeline  │
 └─────────────────┘                   └─────────┬──────────┘
                                                │
@@ -173,35 +106,48 @@ Architecture fonctionnelle :
                                       └────────────────────┘
 ```
 
+## 2.1 Intégrations envisagées
+
+AAEngine envisage des intégrations avec les plugins suivants, chacune écrite contre l'API publique du plugin concerné et isolée dans un module `integration-*` (liste de travail, rien n'est implémenté, chaque entrée est à confirmer avant d'être planifiée) :
+
+- protection et territoires : WorldGuard, Lands, HuskClaims, HuskTowns, Towny, Factions, PlotSquared, BentoBox, BlockLocker ;
+- édition de monde : WorldEdit, AxiomPaper ;
+- contenu et modèles : ModelEngine, MythicMobs, MythicCrucible, MMOItems ;
+- affichage : PlaceholderAPI, TAB ;
+- compatibilité de protocole : ViaVersion, ViaBackwards, ViaRewind ;
+- anti-triche : Spartan, Vulcan.
+
+AAEngine ne charge aucune de ces intégrations dans le core.
+
 ---
 
-# 3. Nommage AAEngine proposé
+# 3. Nommage et vocabulaire d'AAEngine
 
-Namespace recommandé :
+Namespace :
 
 ```text
 dev.aaengine
 ```
 
-Mapping conceptuel :
+Composants principaux :
 
-| Référence observée | AAEngine proposé | Rôle |
-|---|---|---|
-| `NexoPlugin` | `AAEnginePlugin` | entrée Paper |
-| `NexoBootstrap` | `AAEngineBootstrap` | bootstrap Paper |
-| `PaperPluginLoader` | `AAEngineLoader` | dépendances/runtime |
-| `NexoItems` | `AAItemRegistry` | registre d’items |
-| `NexoBlocks` | `AABlockRegistry` | custom blocks |
-| `NexoFurniture` | `AAFurnitureRegistry` | furniture runtime |
-| `NexoPack` | `AAPackService` | API resource pack |
-| `PackGenerator` | `AAPackCompiler` | build du pack |
-| `MechanicsManager` | `AAMechanicRegistry` | factories / listeners / tasks |
-| `ConfigsManager` | `AAConfigService` | chargement configs |
-| `RecipesManager` | `AARecipeRegistry` | recettes |
-| `NMSHandlers` | `AAVersionBridgeRegistry` | implémentations versionnées |
-| `NMSHandler` | `AAVersionBridge` | interface NMS |
+| Composant AAEngine | Rôle |
+|---|---|
+| `AAEnginePlugin` | entrée Paper |
+| `AAEngineBootstrap` | bootstrap Paper |
+| `AAEngineLoader` | dépendances et runtime |
+| `AAItemRegistry` | registre d'items |
+| `AABlockRegistry` | blocs custom |
+| `AAFurnitureRegistry` | meubles au runtime |
+| `AAPackService` | API resource pack |
+| `AAPackCompiler` | build du pack |
+| `AAMechanicRegistry` | factories, listeners et tâches des mécaniques physiques |
+| `AAConfigService` | chargement des configurations |
+| `AARecipeRegistry` | recettes |
+| `AAVersionBridgeRegistry` | implémentations par version |
+| `AAVersionBridge` | interface d'abstraction de version |
 
-Le nom `Engine` doit être assumé : les API doivent pouvoir être consommées par d’autres plugins sans dépendre d’implémentations internes.
+Le nom `Engine` est assumé : les API doivent pouvoir être consommées par d'autres plugins sans dépendre d'implémentations internes.
 
 ---
 
@@ -253,24 +199,13 @@ Cela permet :
 
 # 5. Cycle de vie du plugin
 
-Le cycle observé peut être résumé ainsi.
+Cycle de vie visé pour AAEngine.
 
 ## 5.1 Phase `onLoad`
 
-Le plugin :
-
-1. stocke l’instance globale ;
-2. installe un serveur de pack vide par défaut ;
-3. initialise la couche Folia ;
-4. enregistre des flags WorldGuard ;
-5. nettoie d’anciens datapacks ;
-6. effectue un nettoyage legacy lié aux armures custom.
-
-### AAEngine
-
 AAEngine doit déplacer les opérations dépendantes de plugins tiers hors de `onLoad` lorsque possible.
 
-Proposition :
+Séquence cible :
 
 ```text
 BOOTSTRAP
@@ -292,21 +227,18 @@ RUNTIME LISTENERS START
 
 ## 5.2 Phase `onEnable`
 
-Les appels observés incluent :
+Pendant `onEnable`, AAEngine doit démarrer :
 
-- initialisation de la protection ;
-- reload initial ;
-- propagation du mode debug ;
-- migration de settings ;
-- création du générateur de pack ;
-- listeners d’armures et update d’items ;
-- initialisation proxy ;
-- initialisation inventory créatif NMS ;
-- métriques ;
-- enregistrement des mechanics natives ;
-- enregistrement des pack servers ;
-- compatibilités tierces ;
-- plusieurs tâches différées.
+- la couche de protection ;
+- le reload initial ;
+- le mode debug ;
+- le compilateur de pack ;
+- les listeners d’update d’items ;
+- les métriques ;
+- les mécaniques physiques du contenu ;
+- les backends de publication du pack ;
+- les intégrations optionnelles ;
+- les tâches différées.
 
 ### Risque architectural
 
@@ -341,7 +273,7 @@ Chaque stage doit pouvoir échouer proprement sans laisser l’engine dans un é
 
 # 6. Reload : point critique
 
-Le binaire observé possède plusieurs chemins de reload :
+AAEngine expose plusieurs chemins de reload :
 
 ```text
 reload all
@@ -349,20 +281,15 @@ reload items
 reload pack
 reload recipes
 reload configs
-reload dialogs
 ```
 
-Le reload principal recharge notamment :
+Le reload complet recharge notamment :
 
-- plugin utils ;
-- config manager ;
-- inventory ;
-- fonts ;
-- sounds ;
-- converters ;
-- inventory manager ;
-- multipack ;
-- conversions Oraxen / ItemsAdder.
+- la configuration ;
+- les polices ;
+- les sons ;
+- les profils de pack (multipack) ;
+- les items, blocs, meubles et recettes.
 
 ## Problème classique
 
@@ -419,7 +346,7 @@ Aucune registry runtime ne doit être mutée progressivement pendant le parsing.
 
 # 7. Système d’items
 
-Le registre observé maintient plusieurs structures :
+Le registre d’AAEngine maintient les structures suivantes :
 
 - map fichier → item IDs → builders ;
 - liste ordonnée des noms ;
@@ -430,20 +357,20 @@ Le registre observé maintient plusieurs structures :
 - cache des sections de configuration ;
 - future de chargement asynchrone.
 
-API exposée observée :
+API interne du registre :
 
 ```text
 exists(id)
 exists(itemStack)
-idFromItem(itemStack)
-itemFromId(id)
-builderFromItem(itemStack)
-updateItem(itemStack)
-loadItems()
-reloadItem(id)
-registerExternalItem(...)
-unregisterExternalItems(plugin)
-registerUpdateCallback(...)
+idOf(itemStack)
+definition(id)
+create(id)
+update(itemStack)
+load()
+reload(id)
+register(owner, definition)
+unregisterAll(owner)
+onUpdate(callback)
 ```
 
 ## AAEngine Item API
@@ -488,27 +415,9 @@ pour permettre les migrations.
 
 # 8. Format item recommandé
 
-Le format observé comporte notamment :
-
-```yaml
-itemname: "Forest Axe"
-material: NETHERITE_AXE
-Pack:
-  model: nexo:item/nexo_tools/forest_axe
-```
-
-et peut contenir :
-
-```yaml
-Components:
-Mechanics:
-CustomArmor:
-Pack:
-```
+Le format d’item d’AAEngine suit le vocabulaire vanilla (matériau, Data Components, modèle d’item) et un style homogène : casse uniforme, identifiants pleinement namespacés.
 
 ## Format AAEngine proposé
-
-Standardiser la casse et supprimer les blocs historiques :
 
 ```yaml
 id: aaengine:forest_axe
@@ -535,15 +444,17 @@ Un fichier peut contenir plusieurs items, mais chaque item doit avoir un ID plei
 
 # 9. Mechanics Engine
 
-Le système observé utilise :
+> **Décision du 08/12/2026.** Les mécaniques de gameplay (capacités, effets, coûts, commandes) relèvent du plugin AAItems. AAEngine ne garde que les mécaniques physiques propres au contenu (bloc, meuble) et expose des événements. Voir `docs/refonte/REFONTE.md`, section 3.1. La catégorie « Gameplay » listée plus bas est donc reprise par AAItems.
+
+AAEngine utilise les concepts suivants :
 
 ```text
-Mechanic
-MechanicFactory
-MechanicsManager
+AAMechanic
+AAMechanicFactory
+AAMechanicRegistry
 ```
 
-`MechanicsManager` maintient :
+`AAMechanicRegistry` maintient :
 
 ```text
 factory par mechanic ID
@@ -551,7 +462,7 @@ tasks par mechanic ID
 listeners par mechanic ID
 ```
 
-Une `MechanicFactory` :
+Une `AAMechanicFactory` :
 
 - possède un ID ;
 - parse une section YAML ;
@@ -559,7 +470,7 @@ Une `MechanicFactory` :
 - garde la mechanic associée à un item ;
 - peut enregistrer ses listeners.
 
-## Mechanics natives observées
+## Catégories de mécaniques
 
 Catégories majeures :
 
@@ -657,7 +568,7 @@ La désactivation d’une mechanic ferme automatiquement son scope.
 
 # 10. Custom Blocks
 
-Trois familles majeures sont visibles :
+AAEngine prévoit trois familles de blocs porteurs :
 
 ```text
 NoteBlock
@@ -665,7 +576,7 @@ String/Tripwire-like block
 ChorusPlant-based block
 ```
 
-Le moteur fournit une API de type :
+L’API de blocs expose :
 
 ```text
 isCustomBlock(block)
@@ -707,7 +618,7 @@ Le choix du backend ne doit pas être visible dans l’API principale.
 
 Le sous-système furniture est l’un des plus complexes.
 
-L’API observée sait notamment :
+L’API de meubles doit permettre de :
 
 ```text
 identifier un furniture par location/item/entity
@@ -724,7 +635,7 @@ convertir
 trouver le furniture visé par un joueur
 ```
 
-## Composition observée
+## Composition d’un meuble
 
 Un furniture peut inclure :
 
@@ -745,7 +656,7 @@ Un furniture peut inclure :
 - ModelEngine ;
 - culling.
 
-## Exemple comportemental observé
+## Exemple de configuration
 
 Configuration conceptuelle :
 
@@ -805,9 +716,7 @@ world unload
 
 # 12. Culling furniture
 
-Le binaire contient un `FurnitureCullingManager` et une tâche dédiée.
-
-AAEngine doit aller plus loin :
+AAEngine dispose d’un gestionnaire de culling des meubles, exécuté par une tâche dédiée. Il repose sur :
 
 - index spatial par chunk ;
 - distance squared, jamais `sqrt` dans les hot loops ;
@@ -828,37 +737,18 @@ pour masquer des furniture individuellement sans supprimer les entités réelles
 
 # 13. Resource Pack Pipeline
 
-Le `PackGenerator` observé possède de nombreux composants :
-
-```text
-PackDownloader
-PackObfuscator
-TextureMerger
-PackSquash
-PackValidator
-CustomArmorGenerator
-ModelGenerator
-FurniturePreviewModelGenerator
-AtlasGenerator
-GifGenerator
-BBModelGenerator
-ModernVersionPatcher
-LegacyItemOverridesConverter
-```
-
-Le pack peut :
+Le compilateur de pack d’AAEngine doit pouvoir :
 
 - importer un pack requis ;
 - importer un pack par défaut ;
 - importer des packs externes ;
-- importer ModelEngine ;
+- importer le contenu généré par ModelEngine (intégration envisagée) ;
 - ajouter glyphes ;
 - ajouter sounds ;
 - ajouter langues ;
 - générer atlas ;
 - générer modèles ;
-- convertir des overrides legacy ;
-- appliquer des patchs de versions modernes ;
+- adapter le pack au `pack_format` de la version cible ;
 - valider ;
 - obfusquer ;
 - compresser ;
@@ -955,7 +845,7 @@ change, AAEngine ne doit pas retraiter toutes les textures, GIFs et fonts.
 
 # 15. Pack Validation
 
-Le binaire observé expose des settings séparés pour :
+AAEngine expose des réglages de validation séparés pour :
 
 ```text
 models
@@ -995,7 +885,7 @@ et idéalement en CI.
 
 # 16. Obfuscation du pack
 
-Le système observé peut remapper :
+L’obfuscation du pack d’AAEngine remappe :
 
 - textures ;
 - modèles ;
@@ -1014,18 +904,7 @@ Le mapping d’obfuscation doit être stable entre builds lorsque le contenu ne 
 
 # 17. Distribution du resource pack
 
-Backends observés :
-
-```text
-Empty
-SelfHost
-S3
-Polymath
-Hermes
-LobFile
-```
-
-AAEngine interface :
+AAEngine distribue le pack via une interface de publication :
 
 ```kotlin
 interface PackPublisher {
@@ -1052,9 +931,9 @@ NoopPublisher
 
 ---
 
-# 18. Sécurité — Resource Pack / Réseau
+# 18. Sécurité - Resource Pack / Réseau
 
-Le moteur observé possède plusieurs fonctionnalités réseau sensibles :
+AAEngine a plusieurs fonctionnalités réseau sensibles :
 
 - import depuis URL ;
 - téléchargement d’assets ;
@@ -1182,21 +1061,7 @@ et pas :
 
 # 20. Glyphes, fonts et GIF
 
-Classes observées :
-
-```text
-Glyph
-AnimatedGlyph
-ShaderAnimatedGlyph
-SpriteAnimatedGlyph
-ReferenceGlyph
-RequiredGlyph
-Shift
-GlyphTag
-ShiftTag
-GifDecoder
-GifConverter
-```
+Le sous-système de glyphes couvre les glyphes statiques, les glyphes animés (par shader ou par sprites), les décalages (shift), les balises de texte associées et la conversion des GIF.
 
 AAEngine doit séparer :
 
@@ -1226,7 +1091,7 @@ avec mapping stable.
 
 # 21. Sons
 
-Le format observé permet :
+Le format de sons d’AAEngine couvre, à partir de `sounds.json` vanilla :
 
 ```text
 id
@@ -1240,7 +1105,7 @@ attenuation_distance
 jukebox_playable
 ```
 
-AAEngine peut conserver ce concept mais utiliser :
+Syntaxe AAEngine :
 
 ```yaml
 sounds:
@@ -1260,7 +1125,7 @@ Le compiler produit automatiquement `sounds.json`.
 
 # 22. Custom Armor
 
-Le moteur observé génère des modèles/couches d’équipement et gère :
+AAEngine génère les modèles et couches d’équipement et gère :
 
 - armor classique ;
 - elytra ;
@@ -1290,7 +1155,7 @@ Cela évite de dupliquer la définition du set sur les pièces.
 
 # 23. Recipes
 
-Le moteur observé inclut :
+AAEngine prend en charge les types de recettes suivants :
 
 ```text
 shaped
@@ -1305,16 +1170,6 @@ anvil
 brewing
 crafter
 transmute
-```
-
-Architecture :
-
-```text
-RecipeLoader
-RecipeBuilder
-CustomRecipe
-RecipeListener
-RecipesManager
 ```
 
 ## AAEngine
@@ -1335,20 +1190,9 @@ Ne pas mélanger parsing YAML et enregistrement Bukkit.
 
 # 24. NMS / multi-version
 
-Versions identifiées :
+Version cible actuelle : Paper 26.2. Le support d’autres versions (famille 1.21.x, autres 26.x) est un point de conception ouvert (section 59).
 
-```text
-v1_21_R4
-v1_21_R5
-v1_21_R8
-v1_21_R10
-v1_21_R11
-v26_R1
-v26_R2
-v26_R3
-```
-
-Fonctions NMS communes visibles :
+Fonctions que les bridges doivent exposer :
 
 ```text
 packet handler
@@ -1356,7 +1200,6 @@ item utils
 block utils
 player utils
 recipe utils
-plugin converter
 creative inventory
 custom entity handler
 furniture packet manager
@@ -1403,18 +1246,7 @@ Les transformations partagées doivent vivre dans `common`.
 
 # 25. Packets et Netty
 
-Le JAR contient :
-
-```text
-NexoChannelHandler
-PacketHandler
-ComponentTransformer
-ItemTransformer
-MerchantTransformer
-DialogTransformer
-```
-
-Il existe également un setting permettant de désactiver l’injection Netty.
+L’injection Netty est un choix de dernier recours : si elle est utilisée, elle doit être isolée dans un composant dédié et pouvoir être désactivée par configuration.
 
 ## AAEngine
 
@@ -1442,7 +1274,7 @@ dans un channel handler.
 
 # 26. Threading et Folia
 
-Le plugin observé annonce `folia-supported: true` et utilise une lib de scheduling Folia.
+AAEngine vise le support de Folia (`folia-supported: true`) via une couche d’ordonnancement dédiée.
 
 AAEngine doit formaliser les contextes d’exécution.
 
@@ -1471,7 +1303,7 @@ Chaque service doit documenter son thread contract.
 
 # 27. Configuration
 
-Les settings observés couvrent notamment :
+Les réglages d’AAEngine couvrent notamment :
 
 ```text
 debug
@@ -1581,9 +1413,7 @@ AAEngineProvider.get()
 
 # 30. API externe d’items
 
-Le binaire observé permet à un plugin externe d’enregistrer dynamiquement des items et de les retirer par propriétaire.
-
-AAEngine doit conserver cette bonne idée :
+AAEngine permet à un plugin externe d’enregistrer dynamiquement des items et de les retirer par propriétaire :
 
 ```kotlin
 val handle = engine.items.register(
@@ -1604,7 +1434,7 @@ Tous les registrations externes doivent être automatiquement supprimés quand l
 
 # 31. Events
 
-Events observés :
+Événements prévus :
 
 ```text
 items loaded
@@ -1636,28 +1466,7 @@ AAPackBuildFinishedEvent
 
 # 32. Commands
 
-Le moteur observé utilise Brigadier/Paper commands.
-
-Commandes identifiées conceptuellement :
-
-```text
-main command
-item
-block info
-debug
-dye
-glyph
-glyph info
-log dump
-multipack
-pack
-recipes
-reload
-update
-version
-```
-
-AAEngine :
+AAEngine utilise les commandes Brigadier de Paper. Arborescence :
 
 ```text
 /aaengine
@@ -1735,7 +1544,7 @@ signed URLs
 
 ---
 
-# 34. Sécurité — Commands mechanic
+# 34. Sécurité - Commands mechanic
 
 Une mechanic permettant d’exécuter des commandes est extrêmement sensible.
 
@@ -1758,13 +1567,13 @@ et appliquer :
 
 Ne jamais concaténer directement du texte utilisateur dans une commande console.
 
+Note : depuis la décision du 08/12/2026 (section 9), les commandes déclenchées par un item relèvent d’AAItems. Ces règles décrivent le niveau de sécurité attendu partout où une commande est exécutée à partir d’une configuration.
+
 ---
 
-# 35. Sécurité — Config expressions
+# 35. Sécurité - Config expressions
 
-Spring Expression est présent dans les dépendances runtime observées.
-
-Si AAEngine introduit un langage d’expression, **ne pas exposer SpEL complet** sur des fichiers non fiables.
+Si AAEngine introduit un langage d’expression, **ne pas exposer un langage d’expression complet (de type SpEL)** sur des fichiers non fiables.
 
 Préférer un DSL fermé :
 
@@ -1836,9 +1645,7 @@ Puis libérer l’AST/config brute si le hot reload ciblé n’en a pas besoin.
 
 # 38. Performance du registre
 
-Le binaire observé utilise FastUtil, ce qui est pertinent pour certains hot paths.
-
-AAEngine doit cependant choisir ses structures selon l’usage et non systématiquement.
+FastUtil est pertinent pour certains hot paths. AAEngine doit choisir ses structures selon l’usage et non systématiquement.
 
 Exemple :
 
@@ -1880,7 +1687,7 @@ La mise à jour d’items ne doit pas écraser automatiquement les données runt
 
 # 40. Multipack
 
-Le binaire contient un système de templates de packs activables par joueur avec :
+AAEngine prévoit des profils de pack activables par joueur, avec les notions :
 
 ```text
 required
@@ -1891,7 +1698,7 @@ TOGGLE
 CYCLING
 ```
 
-AAEngine peut généraliser :
+Modèle :
 
 ```text
 PackProfile
@@ -1924,37 +1731,40 @@ et doit être caché.
 
 # 41. Conversion depuis d’autres moteurs
 
-Des convertisseurs Oraxen et ItemsAdder sont observés.
+AAEngine prévoit un **convertisseur de configuration** (prévu, non implémenté). Il lit les fichiers YAML et les ressources (textures, modèles, sons) qu’un serveur possède déjà dans ses propres dossiers, selon les formats décrits dans la documentation publique des plugins de contenu existants (Oraxen, ItemsAdder, Nexo), et écrit le format AAEngine. Il produit un rapport de ce qui n’a pas pu être converti.
 
-AAEngine doit isoler les migrations en outils séparés :
+Le convertisseur n’inspecte aucun jar et ne dépend d’aucun code de ces plugins : seules les données de configuration comptent.
 
-```text
-aaengine-migrator-oraxen
-aaengine-migrator-itemsadder
-```
+AAEngine isole ces conversions en outils séparés (un par format source, par exemple `aaengine-migrator-oraxen`, `aaengine-migrator-itemsadder`). Ils ne font pas partie du chemin runtime normal.
 
-Ils ne doivent pas faire partie du chemin runtime normal.
+Règles de sécurité :
 
-Commande :
+- chemins confinés au dossier du serveur (section 51), aucune lecture hors de ce dossier ;
+- limites de taille et de nombre de fichiers lus ;
+- aucun téléchargement ;
+- mode simulation par défaut : rien n’est écrit tant que l’écriture n’est pas demandée explicitement ;
+- rien n’est écrasé : la sortie va dans un dossier dédié, et tout fichier existant est conservé.
 
-```text
-/aaengine migrate oraxen --dry-run
-```
-
-Puis :
+Commande prévue (forme à confirmer) :
 
 ```text
-report.json
-converted/
+/aaengine migrate <source>          # simulation (défaut)
+/aaengine migrate <source> --apply  # écriture dans migrations/
 ```
 
-Aucune modification destructive sans backup.
+Sortie :
 
+```text
+report.json    éléments convertis, ignorés, non convertibles, avec la raison
+converted/     fichiers au format AAEngine
+```
+
+Les éléments qui n’ont pas d’équivalent dans AAEngine, notamment les comportements de gameplay qui relèvent d’AAItems (section 9), sont listés dans le rapport sans être convertis.
 ---
 
 # 42. Compatibilité WorldEdit
 
-Le binaire contient une couche dédiée :
+AAEngine prévoit une intégration WorldEdit dédiée (API publique de WorldEdit), composée de :
 
 ```text
 CustomBlocksFactory
@@ -2327,9 +2137,9 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 
 ---
 
-# 56. Roadmap de reconstruction
+# 56. Roadmap
 
-## Phase 0 — Specification
+## Phase 0 - Specification
 
 - architecture ;
 - formats ;
@@ -2337,7 +2147,7 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 - tests attendus ;
 - boundaries clean-room.
 
-## Phase 1 — Core
+## Phase 1 - Core
 
 - bootstrap Paper ;
 - config typée ;
@@ -2346,7 +2156,7 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 - command core ;
 - diagnostics.
 
-## Phase 2 — Items
+## Phase 2 - Items
 
 - item parser ;
 - PDC ID ;
@@ -2354,7 +2164,7 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 - update/migration ;
 - external registration API.
 
-## Phase 3 — Resource pack
+## Phase 3 - Resource pack
 
 - graph compiler ;
 - item models ;
@@ -2364,7 +2174,7 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 - validation ;
 - incremental cache.
 
-## Phase 4 — Blocks
+## Phase 4 - Blocks
 
 - backend abstraction ;
 - placement/removal ;
@@ -2373,7 +2183,7 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 - mining ;
 - protections.
 
-## Phase 5 — Furniture
+## Phase 5 - Furniture
 
 - ItemDisplay base ;
 - hitboxes ;
@@ -2383,27 +2193,27 @@ Une mise à jour du plugin ne doit pas automatiquement impliquer une migration d
 - state ;
 - culling.
 
-## Phase 6 — Recipes
+## Phase 6 - Recipes
 
 - codecs ;
 - vanilla types ;
 - custom anvil/brewing ;
 - reload.
 
-## Phase 7 — Version bridges
+## Phase 7 - Version bridges
 
 - packets ;
 - furniture optimisations ;
 - creative inventory ;
 - special block behavior.
 
-## Phase 8 — Integrations
+## Phase 8 - Integrations
 
 - WorldGuard ;
 - WorldEdit ;
 - PlaceholderAPI ;
 - ModelEngine ;
-- migration tools.
+- convertisseur de configuration (section 41).
 
 ---
 
@@ -2451,35 +2261,29 @@ Checklist bloquante :
 
 ---
 
-# 59. Ce qui doit encore être reverse-engineered précisément
+# 59. Points de conception ouverts
 
-Le présent document reconstruit l’architecture visible, les signatures et les responsabilités majeures.
+Points à trancher pendant l’implémentation. Chacun se décide à partir du format vanilla (notes de version officielles, wiki) et d’essais sur un serveur Paper 26.2, puis se consigne dans `docs/` avec le résultat des essais.
 
-Pour une compatibilité comportementale plus fine, il reste à documenter précisément :
+1. **Attribution des modèles d’items** : `item_model` comme mécanisme principal (section 8) ; décider si `custom_model_data` sert en complément et comment les identifiants éventuels sont alloués et persistés pour rester stables entre reloads et builds.
+2. **États de bloc porteurs** : quels états de note block, tripwire et chorus plant sont réservés aux blocs custom, comment les allouer de façon stable, et comment gérer les mises à jour de voisinage vanilla (essais en jeu).
+3. **Représentation des meubles** : entités `ItemDisplay` via l’API Paper, ou envoi de paquets ; décision sur la base d’un coût serveur mesuré.
+4. **Persistance des meubles** : données dans le PDC de l’entité, index par chunk reconstruit au chargement, version de schéma (sections 39 et 55).
+5. **Ordre des étapes du pack** : ordre du DAG (section 13), points de fusion, priorité entre les assets d’AAEngine et les packs externes.
+6. **Format des mécaniques physiques** : schéma YAML de chaque mécanique de bloc et de meuble, défini au fil des phases 4 et 5.
+7. **Data Components exposés** : lesquels figurent dans `components:` (section 8), valeurs par défaut et validation d’après la documentation vanilla.
+8. **Migration des items** : politique de mise à jour des items existants et données runtime préservées (section 39).
+9. **Drops de base des blocs** : modèle de drop et ordre de résolution avec les loot tables vanilla.
+10. **Recettes de repli** : comportement quand un item custom référencé par une recette est absent.
+11. **Inventaire créatif** : si la phase 7 le retient, mécanisme possible avec l’API Paper (à tester).
+12. **Profils de pack** : schéma YAML du multipack, résolution des conflits entre couches (section 40).
+13. **Stabilité du mapping d’obfuscation du pack** : stratégie de dérivation (hash du contenu ou table persistée) garantissant le même mapping à contenu identique (section 16).
+14. **Culling des meubles** : distance, budget par tick et fréquence de mise à jour, à régler par mesure (section 12).
+15. **Lits et assises** : comportement de sommeil et de repositionnement du joueur selon la version, à tester sur Paper.
+16. **Datapacks** : AAEngine doit-il en générer, et comment le format de datapack est exposé par le version bridge (section 24).
+17. **Politique d’intégration** : forme sérialisable stable des blocs custom pour WorldEdit (section 42) et comportement par défaut quand une intégration de protection échoue (section 43), le tout à partir de l’API publique des plugins concernés.
 
-1. algorithme d’allocation des Custom Model Data ;
-2. mapping exact NoteBlock/StringBlock/Chorus states ;
-3. protocole exact de furniture packets ;
-4. représentation persistence des furniture ;
-5. ordre exact de toutes les étapes du PackGenerator ;
-6. format complet de chaque mechanic YAML ;
-7. comportement des item components modernes ;
-8. règles de migration des items ;
-9. modèle complet des custom drops ;
-10. gestion des recipes fallback ;
-11. traitement des packets de merchant/dialog/component ;
-12. creative inventory custom ;
-13. converter ItemsAdder/Oraxen ;
-14. format multipack complet ;
-15. algorithme d’obfuscation et stabilité du mapping ;
-16. logique exacte de culling furniture ;
-17. gestion des bed/mannequin par version ;
-18. comportement des tridents custom ;
-19. gestion des datapacks ;
-20. règles exactes de compatibilité WorldEdit/WorldGuard.
-
-Ces domaines peuvent être analysés classe par classe pour compléter la spec AAEngine.
-
+Aucun de ces points ne vise à reproduire le comportement d’un autre plugin : ce sont des choix d’AAEngine, documentés au fur et à mesure.
 ---
 
 # 60. Définition cible d’AAEngine
@@ -2510,7 +2314,7 @@ observabilité native
 ```text
 AAEngine/
 ├─ README.md
-├─ AAENGINE_RECONSTRUCTION.md
+├─ SPECIFICATION.md
 ├─ SECURITY.md
 ├─ CONTRIBUTING.md
 ├─ build.gradle.kts
@@ -2535,7 +2339,7 @@ AAEngine/
 │  ├─ performance.md
 │  ├─ configuration.md
 │  ├─ pack-pipeline.md
-│  └─ reverse-engineering-notes.md
+│  └─ compatibility.md
 └─ .github/
    ├─ workflows/
    └─ ISSUE_TEMPLATE/
@@ -2548,13 +2352,19 @@ AAEngine/
 À ajouter dans le README :
 
 ```text
-AAEngine is an independent implementation based on documented behavior,
-public APIs, runtime observations and clean-room specifications.
-The repository must not contain copied or decompiled proprietary source code.
+AAEngine is an independent implementation based on public sources:
+the Minecraft resource pack format and data components, the Paper API,
+the public documentation of existing plugins, and runtime tests on a Paper server.
+The repository must not contain copied or decompiled proprietary source code,
+nor anything taken from the inside of a third-party binary.
 ```
 
-Les noms de classes de la référence peuvent rester dans les notes techniques de comparaison, mais le code AAEngine doit utiliser sa propre architecture et son propre naming.
+Cette convention applique la section 1 :
 
+- aucun élément tiré de code décompilé ou de l’intérieur d’un binaire tiers (noms de classes ou de paquets, structures internes, protocoles, algorithmes) ;
+- AAEngine n’embarque aucune classe dans le paquet d’un autre plugin et ne déclare aucun `provides` au nom d’un autre plugin (voir `docs/compatibility.md`) ;
+- le code d’AAEngine utilise sa propre architecture et son propre nommage ;
+- les sources de chaque décision de conception doivent pouvoir être citées parmi celles de la section 1.
 ---
 
 # 63. Prochaine étape technique recommandée
@@ -2580,31 +2390,29 @@ Le piège serait de commencer directement par les furniture ou les packets NMS. 
 
 # 64. Conclusion
 
-Le JAR observé montre un moteur extrêmement large, avec une quantité importante de logique autour du pack, des mechanics et de la compatibilité Minecraft interne.
+AAEngine couvre un périmètre large : pack de ressources, mécaniques physiques du contenu, abstraction des versions de Minecraft. Ce périmètre se tient par des modules isolés et une API stable.
 
-La meilleure reconstruction n’est donc pas une décompilation “classe pour classe”.
+AAEngine repose sur :
 
-AAEngine doit conserver :
-
-- le concept de registre ;
-- les mechanics extensibles ;
-- les abstractions custom blocks/furniture ;
-- le compiler resource pack ;
-- les bridges de versions ;
-- l’API externe ;
+- un registre de contenu ;
+- des mécaniques physiques extensibles (bloc, meuble) ;
+- des abstractions pour les blocs custom et les meubles ;
+- un compilateur de resource pack ;
+- des bridges de versions ;
+- une API externe ;
 - le support Folia.
 
-Mais il doit améliorer :
+Et il vise :
 
-- isolation des modules ;
-- sécurité ;
-- reload atomique ;
-- testabilité ;
-- compilation incrémentale ;
-- gestion de secrets ;
-- observabilité ;
-- cache furniture ;
-- maintenance NMS ;
-- séparation parsing/runtime.
+- l’isolation des modules ;
+- la sécurité ;
+- le reload atomique ;
+- la testabilité ;
+- la compilation incrémentale ;
+- la gestion des secrets ;
+- l’observabilité ;
+- le cache des meubles ;
+- la maintenance des bridges de versions ;
+- la séparation parsing/runtime.
 
-**AAEngine doit être construit comme une plateforme, pas comme un clone monolithique.**
+**AAEngine doit être construit comme une plateforme, pas comme un bloc monolithique.**
