@@ -211,6 +211,70 @@ class PaperPackTest {
         val local = settings.copy(url = "https://127.0.0.1/{sha1}.zip")
         assertNull(PackDistributor(local, { pack }, log).request(), "adresse locale refusée")
     }
+
+    @Test
+    fun `renvoi du pack aux joueurs connectes apres publish`() {
+        val server = MockBukkit.getMock()!!
+        val plugin = MockBukkit.createMockPlugin()
+        val sha1 = "0123456789abcdef0123456789abcdef01234567"
+        val pack = PackCache.Published(10, sha1, "0".repeat(64))
+        val log = EngineLog(Logger.getLogger("AAEngineTest"))
+        val settings = PackSettings(PackDistribution.EXTERNAL, "https://cdn.example.com/aaengine-{sha1}.zip", required = true)
+        val player = server.addPlayer()
+        server.addPlayer()
+
+        // MockBukkit n'implémente pas hasResourcePack : l'envoi est observé par la fonction de remise.
+        val delivered = ArrayList<org.bukkit.entity.Player>()
+        assertEquals(2, PackDistributor(settings, { pack }, log).resendToOnline(plugin) { delivered += it })
+        assertTrue(delivered.isEmpty(), "l'envoi passe par l'ordonnanceur du joueur, pas par le thread appelant")
+        server.scheduler.performOneTick()
+        assertEquals(2, delivered.size)
+        assertTrue(player in delivered, "le joueur déjà connecté reçoit le pack")
+
+        assertEquals(0, PackDistributor(PackSettings(), { pack }, log).resendToOnline(plugin), "distribution none")
+    }
+
+    @Test
+    fun `verification DNS lente - avertissement apres le delai sans bloquer`() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val messages = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val logger = Logger.getAnonymousLogger()
+        logger.useParentHandlers = false
+        logger.addHandler(
+            object : java.util.logging.Handler() {
+                override fun publish(record: java.util.logging.LogRecord) {
+                    messages += record.message
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            },
+        )
+        val settings = PackSettings(PackDistribution.EXTERNAL, "https://cdn.example.com/aaengine-{sha1}.zip")
+        // Exécuteur dont la tâche reste bloquée : simule un getAllByName sans réponse.
+        val stuck =
+            Executor { task ->
+                Thread {
+                    try {
+                        release.await()
+                    } catch (_: InterruptedException) {
+                        // arrêt du test
+                    }
+                    task.run()
+                }.apply { isDaemon = true }.start()
+            }
+        try {
+            val result =
+                PackDistributor(settings, { null }, EngineLog(logger))
+                    .checkDns(stuck, java.time.Duration.ofMillis(100))
+                    .get(5, TimeUnit.SECONDS)
+            assertTrue(result.isEmpty())
+            assertTrue(messages.any { it.contains("sans réponse") }, messages.toString())
+        } finally {
+            release.countDown()
+        }
+    }
 }
 
 // Developped by AzurHOSTS.com and powered by AzurWare.fr.

@@ -14,9 +14,14 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.plugin.Plugin
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -36,6 +41,10 @@ class PackDistributor(
 
     val enabled: Boolean
         get() = settings.distribution == PackDistribution.EXTERNAL && settings.url != null
+
+    /** Vrai si le client doit accepter le pack pour rester connecté (`pack.required`). */
+    val required: Boolean
+        get() = settings.required
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
@@ -76,22 +85,44 @@ class PackDistributor(
     /**
      * Résolution DNS de l'hôte configuré sur [executor] (jamais le thread principal) : un simple
      * avertissement si une adresse privée ou locale revient. Rien n'est bloqué (le client résout lui-même).
+     * `InetAddress.getAllByName` n'a pas de délai propre : passé [timeout], un avertissement est journalisé et le
+     * futur se termine avec une liste vide (la résolution, si elle finit plus tard, journalise quand même son bilan).
+     * [executor] doit être distinct de celui du pack, pour qu'un DNS lent ne retarde ni le pack ni ses commandes.
      */
-    fun checkDns(executor: Executor): CompletableFuture<List<String>> {
+    fun checkDns(
+        executor: Executor,
+        timeout: Duration = DNS_TIMEOUT,
+    ): CompletableFuture<List<String>> {
         if (!enabled || settings.allowPrivateHosts) return CompletableFuture.completedFuture(emptyList())
         val host =
             PublicHttpsUrl.check(PackSettings.expandUrl(settings.url ?: "", "0".repeat(40))).uri?.host
                 ?: return CompletableFuture.completedFuture(emptyList())
-        return CompletableFuture.supplyAsync({
-            PublicHttpsUrl.privateAddresses(host).also { found ->
-                if (found.isNotEmpty()) {
-                    log.warn(
-                        LogCategory.SECURITY,
-                        "L'hôte du pack $host résout vers des adresses non publiques : ${found.joinToString(", ")}",
-                    )
+        return CompletableFuture
+            .supplyAsync({
+                PublicHttpsUrl.privateAddresses(host).also { found ->
+                    if (found.isNotEmpty()) {
+                        log.warn(
+                            LogCategory.SECURITY,
+                            "L'hôte du pack $host résout vers des adresses non publiques : ${found.joinToString(", ")}",
+                        )
+                    }
+                }
+            }, executor)
+            .orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
+            .handle { found, error ->
+                val cause = (error as? CompletionException)?.cause ?: error
+                when {
+                    error == null -> found
+                    cause is TimeoutException -> {
+                        log.warn(
+                            LogCategory.SECURITY,
+                            "Résolution DNS de $host sans réponse après ${timeout.toSeconds()} s : vérification abandonnée (consultative).",
+                        )
+                        emptyList()
+                    }
+                    else -> throw CompletionException(error)
                 }
             }
-        }, executor)
     }
 
     fun send(player: Player) {
@@ -99,7 +130,34 @@ class PackDistributor(
         player.sendResourcePacks(request)
     }
 
+    /**
+     * Renvoie le pack courant aux joueurs déjà connectés (après `/aaengine pack publish`), chacun sur son propre
+     * ordonnanceur (Folia) comme l'envoi du join. Renvoie le nombre de joueurs planifiés ; 0 si la distribution
+     * est inactive. Un joueur parti entre-temps est ignoré.
+     */
+    fun resendToOnline(
+        plugin: Plugin,
+        deliver: (Player) -> Unit = ::send,
+    ): Int {
+        if (!enabled || !plugin.isEnabled) return 0
+        var scheduled = 0
+        for (player in plugin.server.onlinePlayers) {
+            try {
+                // Retired nul : si le joueur disparaît avant l'exécution, rien n'est envoyé.
+                player.scheduler.run(plugin, { _ -> deliver(player) }, null)
+                scheduled++
+            } catch (_: RuntimeException) {
+                // Plugin désactivé entre-temps : plus rien à envoyer.
+            }
+        }
+        return scheduled
+    }
+
     companion object {
+        /** Délai maximal de la vérification DNS consultative avant avertissement. */
+        @JvmField
+        val DNS_TIMEOUT: Duration = Duration.ofSeconds(10)
+
         /** Identifiant stable du pack AAEngine côté client : un nouvel envoi remplace le précédent. */
         @JvmField
         val PACK_ID: UUID = UUID.nameUUIDFromBytes("dev.aaengine:resource-pack".toByteArray(Charsets.UTF_8))

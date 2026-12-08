@@ -130,6 +130,41 @@ class PaperItemsTest {
     }
 
     @Test
+    fun `idOf renvoie null si la cle d'identifiant porte un autre type`() {
+        val engine = DefaultAAEngine("test")
+        val forged =
+            org.bukkit.inventory.ItemStack
+                .of(Material.EMERALD)
+        forged.editPersistentDataContainer { it.set(DefaultAAEngine.ITEM_ID_KEY, PersistentDataType.INTEGER, 42) }
+        assertNull(engine.items.idOf(forged))
+    }
+
+    @Test
+    fun `idOf absorbe l'IllegalArgumentException d'un PDC au type incompatible`() {
+        val engine = DefaultAAEngine("test")
+        // MockBukkit ne lève pas sur un type incompatible, Paper si : le conteneur simule le comportement réel.
+        val real =
+            org.bukkit.inventory.ItemStack
+                .of(Material.EMERALD)
+        val handler =
+            java.lang.reflect.InvocationHandler { _, method, _ ->
+                if (method.name == "get") throw IllegalArgumentException("The found tag instance cannot store java.lang.String")
+                null
+            }
+        val throwing =
+            java.lang.reflect.Proxy.newProxyInstance(
+                javaClass.classLoader,
+                arrayOf<Class<*>>(org.bukkit.persistence.PersistentDataContainer::class.java),
+                handler,
+            ) as org.bukkit.persistence.PersistentDataContainer
+        val forged =
+            object : org.bukkit.inventory.ItemStack(real) {
+                override fun getPersistentDataContainer() = throwing
+            }
+        assertNull(engine.items.idOf(forged))
+    }
+
+    @Test
     fun `reload transactionnel bout en bout`() {
         val engine = DefaultAAEngine("test")
         val direct = Executor { it.run() }

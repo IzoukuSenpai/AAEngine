@@ -65,7 +65,6 @@ open class AAEnginePlugin : JavaPlugin() {
             val distributor = PackDistributor(config.pack, { packs.published }, log)
             if (distributor.enabled) {
                 server.pluginManager.registerEvents(distributor, this)
-                distributor.checkDns(exec.pack)
             }
             // Au démarrage : rien n'est recompilé ; le SHA-1 annoncé est celui du dernier /aaengine pack publish.
             packs.loadCurrent().whenComplete { pack, error ->
@@ -80,8 +79,10 @@ open class AAEnginePlugin : JavaPlugin() {
                     log.warn(LogCategory.PACK, "Aucun pack publié : /aaengine pack build, téléversez le zip, puis /aaengine pack publish.")
                 }
             }
+            // Après le chargement du pack, sur un thread à part (délai maximal, avertissement) : consultatif.
+            if (distributor.enabled) distributor.checkDns(exec.dns)
 
-            val commands = AAEngineCommands(this, e, service, packs)
+            val commands = AAEngineCommands(this, e, service, packs, distributor)
             lifecycleManager.registerEventHandler(
                 LifecycleEvents.COMMANDS,
                 LifecycleEventHandler { event: ReloadableRegistrarEvent<Commands> -> commands.register(event.registrar()) },

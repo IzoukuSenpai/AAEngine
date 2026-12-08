@@ -102,6 +102,16 @@ class ItemFileParserTest {
     }
 
     @Test
+    fun `namespace minecraft reserve refuse`() {
+        val (specs, d) = parse("namespace: minecraft\nitems:\n  a:\n    item: { material: PAPER }\n")
+        assertTrue(specs.isEmpty())
+        val e = d.errors().single()
+        assertEquals("namespace", e.path)
+        assertEquals("items/test.yml", e.file)
+        assertEquals("aaengine", e.suggestion)
+    }
+
+    @Test
     fun `namespace par defaut et modele sans namespace`() {
         val (specs, d) = parse("items:\n  a:\n    item: { material: PAPER }\n    model: { item_model: paper }\n")
         assertFalse(d.hasErrors)

@@ -90,7 +90,14 @@ class DefaultAAEngine(
                 return null
             }
             // Vue PDC en lecture seule : aucun clone d'ItemMeta sur ce chemin chaud (§36).
-            val raw = stack.persistentDataContainer.get(ITEM_ID_KEY, PersistentDataType.STRING) ?: return null
+            // Item forgé (créatif, autre plugin) : la clé peut porter un autre type, ce que Paper signale par une
+            // IllegalArgumentException. Le contrat de l'API interdit de lever : l'identité est alors absente.
+            val raw =
+                try {
+                    stack.persistentDataContainer.get(ITEM_ID_KEY, PersistentDataType.STRING)
+                } catch (_: IllegalArgumentException) {
+                    null
+                } ?: return null
             // Cas courant : identifiant connu, sans parsing ni allocation. Sinon (item retiré) : parsing validé.
             current.get().keyByString[raw]?.let { return it }
             return if (Key.parseable(raw)) Key.key(raw) else null

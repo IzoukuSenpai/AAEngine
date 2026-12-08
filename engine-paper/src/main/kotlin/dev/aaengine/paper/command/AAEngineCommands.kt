@@ -12,6 +12,7 @@ import dev.aaengine.core.reload.ReloadResult
 import dev.aaengine.core.reload.ReloadService
 import dev.aaengine.items.ItemIds
 import dev.aaengine.pack.PackStatus
+import dev.aaengine.paper.pack.PackDistributor
 import dev.aaengine.paper.pack.PackReport
 import dev.aaengine.paper.pack.PackService
 import io.papermc.paper.command.brigadier.CommandSourceStack
@@ -36,6 +37,7 @@ class AAEngineCommands(
     private val engine: DefaultAAEngine,
     private val reloads: ReloadService<*>,
     private val packs: PackService? = null,
+    private val distributor: PackDistributor? = null,
 ) {
     /** Enregistre l'arbre de commandes auprès de Paper. */
     fun register(registrar: Commands) {
@@ -130,7 +132,26 @@ class AAEngineCommands(
                     error != null -> interrupted(sender, error)
                     published == null -> sender.sendMessage(err("Aucun pack construit intact à annoncer : lancez /$ROOT pack build."))
                     else -> {
-                        sender.sendMessage(ok("Pack annoncé aux prochaines connexions : SHA-1 ${published.sha1}."))
+                        val resent = distributor?.resendToOnline(plugin) ?: 0
+                        val audience =
+                            if (resent >
+                                0
+                            ) {
+                                "renvoyé à $resent joueur(s) en ligne et envoyé aux prochaines connexions"
+                            } else {
+                                "envoyé aux prochaines connexions"
+                            }
+                        sender.sendMessage(ok("Pack annoncé, $audience : SHA-1 ${published.sha1}."))
+                        if (distributor?.enabled == true && distributor.required) {
+                            sender.sendMessage(
+                                Component.text(
+                                    " pack.required est actif : un client qui reçoit un zip dont l'empreinte ne correspond " +
+                                        "pas refuse le pack et est déconnecté. Téléversez ce zip à l'URL avant d'annoncer " +
+                                        "(idéalement avec {sha1} dans l'URL).",
+                                    NamedTextColor.YELLOW,
+                                ),
+                            )
+                        }
                         sender.sendMessage(
                             Component.text(
                                 " Le fichier servi à l'URL doit être exactement ce zip (sinon le client le refuse).",

@@ -192,12 +192,15 @@ class ReloadService<P : Any>(
         val compiled = content.takeIf { !diagnostics.hasErrors }
         val success = compiled != null
         val result: ReloadResult
+        val published: Boolean
+        val revision: Long
+        val initial: Boolean
         val next: CompletableFuture<ReloadResult>?
         synchronized(lock) {
             // Revérifié sous verrou : ni publication après close(), ni après le délai de garde.
             if (closed || inFlight !== future) return
-            val initial = !engine.isContentLoaded
-            val revision =
+            initial = !engine.isContentLoaded
+            revision =
                 when {
                     compiled != null -> engine.publish(compiled.items, compiled.glyphs)
                     // Échec du premier chargement : instantané vide publié pour que les consommateurs passent prêts.
@@ -208,9 +211,13 @@ class ReloadService<P : Any>(
             val report = AAReloadReport(revision, success, diagnostics.errorCount, diagnostics.warningCount, elapsedMillis)
             engine.recordReload(report)
             result = ReloadResult(report, diagnostics.toList(), initial)
-            if (success || initial) notify { listener.onPublished(revision, initial) }
+            published = success || initial
             next = releaseLocked()
         }
+        // Rappels hors verrou : un listener tiers (événement de contenu chargé) peut être lent, rappeler le
+        // service ou le fermer sans bloquer. L'ordre reste : instantané publié, onPublished, puis onFinished.
+        // Un service fermé entre-temps n'émet plus onPublished (le plugin se désactive).
+        if (published && !closed) notify { listener.onPublished(revision, initial) }
         notify { listener.onFinished(result) }
         future.complete(result)
         next?.let(::start)

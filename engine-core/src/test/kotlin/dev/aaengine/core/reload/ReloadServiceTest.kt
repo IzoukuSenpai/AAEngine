@@ -346,6 +346,38 @@ class ReloadServiceTest {
     }
 
     @Test
+    fun `rappel de publication appele hors verrou`() {
+        val engine = DefaultAAEngine("test")
+        var service: ReloadService<String>? = null
+        var probeCompleted = false
+        val order = ArrayList<String>()
+        val listener =
+            object : ReloadListener {
+                override fun onPublished(
+                    revision: Long,
+                    initial: Boolean,
+                ) {
+                    order += "published"
+                    // Un autre thread doit pouvoir interroger le service pendant le rappel : sinon le verrou est tenu.
+                    val probe = Thread { service!!.isReloading }
+                    probe.isDaemon = true
+                    probe.start()
+                    probe.join(2_000)
+                    probeCompleted = !probe.isAlive
+                }
+
+                override fun onFinished(result: ReloadResult) {
+                    order += "finished"
+                }
+            }
+        service = ReloadService(engine, FakeCompiler(), direct, direct, listener)
+        service.reload().get()
+        assertTrue(probeCompleted, "onPublished est appelé sous le verrou du service")
+        assertEquals(listOf("published", "finished"), order)
+        assertEquals(1L, engine.contentRevision)
+    }
+
+    @Test
     fun `duree mesuree avec l'horloge fournie`() {
         val engine = DefaultAAEngine("test")
         var now = 0L

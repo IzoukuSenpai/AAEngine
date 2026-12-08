@@ -148,6 +148,15 @@ data class EngineConfig(
                 )
                 return PackSettings(PackDistribution.NONE, null, required, prompt, allowPrivate)
             }
+            if (required && !rawUrl.contains(PackSettings.SHA1_PLACEHOLDER)) {
+                diagnostics.warn(
+                    file,
+                    "pack.url",
+                    "required est activé et l'URL ne contient pas ${PackSettings.SHA1_PLACEHOLDER} : si le zip servi change sans que " +
+                        "l'URL change, son empreinte ne correspond plus, le client refuse le pack et est déconnecté",
+                    "https://cdn.example.com/aaengine-${PackSettings.SHA1_PLACEHOLDER}.zip",
+                )
+            }
             return PackSettings(distribution, rawUrl, required, prompt, allowPrivate)
         }
 

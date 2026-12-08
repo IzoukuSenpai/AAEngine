@@ -131,6 +131,16 @@ class ItemFileParser(
             )
             return null
         }
+        if (raw == RESERVED_NAMESPACE) {
+            // Items, modèles et sets d'équipement sont émis sous ce namespace : minecraft écraserait des assets vanilla.
+            diagnostics.error(
+                file,
+                "namespace",
+                "Namespace ${Diagnostic.quote(raw)} réservé : il écraserait des assets vanilla dans le pack",
+                ItemIds.DEFAULT_NAMESPACE,
+            )
+            return null
+        }
         return raw
     }
 
@@ -526,6 +536,9 @@ class ItemFileParser(
     companion object {
         /** Pile maximale autorisée par le composant `max_stack_size`. */
         const val MAX_STACK: Int = 99
+
+        /** Namespace vanilla, interdit comme `namespace` d'un fichier d'items. */
+        private const val RESERVED_NAMESPACE: String = "minecraft"
 
         /** Plus grand entier représentable exactement en float (2^24). */
         private const val MAX_EXACT_FLOAT: Long = 16_777_216

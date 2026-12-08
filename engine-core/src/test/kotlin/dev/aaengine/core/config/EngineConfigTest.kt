@@ -23,6 +23,24 @@ class EngineConfigTest {
     }
 
     @Test
+    fun `pack obligatoire sans jeton sha1 avertit`() {
+        fun parse(yaml: String): Pair<EngineConfig, List<Diagnostic>> {
+            val d = DiagnosticCollector()
+            return EngineConfig.parse(yaml, "config.yml", d) to d.toList()
+        }
+        val head = "pack:\n  distribution: external\n"
+        val (cfg, warned) = parse(head + "  required: true\n  url: \"https://cdn.example.com/pack.zip\"\n")
+        assertEquals(PackDistribution.EXTERNAL, cfg.pack.distribution)
+        assertTrue(cfg.pack.required)
+        val w = warned.single { it.path == "pack.url" }
+        assertEquals(Severity.WARN, w.severity)
+        assertTrue(w.message.contains("{sha1}") && w.message.contains("déconnecté"), w.message)
+
+        assertTrue(parse(head + "  required: true\n  url: \"https://cdn.example.com/p-{sha1}.zip\"\n").second.isEmpty())
+        assertTrue(parse(head + "  required: false\n  url: \"https://cdn.example.com/pack.zip\"\n").second.isEmpty())
+    }
+
+    @Test
     fun `valeurs inconnues en avertissement avec suggestion`() {
         val d = DiagnosticCollector()
         val cfg = EngineConfig.parse("debg: {}\ndebug:\n  categories: [ITEMZ]\n", "config.yml", d)

@@ -38,15 +38,31 @@ class PaperExecutors(
 
     val pack: Executor = Executor { task -> packWorker.execute(task) }
 
+    /**
+     * Thread dédié à la vérification DNS consultative : `InetAddress.getAllByName` n'a pas de délai et ne doit
+     * jamais retarder le chargement du pack ni ses commandes (exécuteur [pack]).
+     */
+    private val dnsWorker: ExecutorService =
+        Executors.newSingleThreadExecutor { task ->
+            Thread(task, "AAEngine-Dns").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY
+            }
+        }
+
+    val dns: Executor = Executor { task -> dnsWorker.execute(task) }
+
     val main: Executor = Executor { task -> plugin.server.globalRegionScheduler.execute(plugin, task) }
 
     /** Arrête le thread dédié (désactivation) : la tentative en cours est interrompue puis ignorée. */
     override fun close() {
         worker.shutdownNow()
         packWorker.shutdownNow()
+        dnsWorker.shutdownNow()
         try {
             worker.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)
             packWorker.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)
+            // Une résolution DNS bloquée n'est pas interruptible : thread démon, on n'attend pas sa fin.
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
