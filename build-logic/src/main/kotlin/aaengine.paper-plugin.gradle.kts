@@ -31,7 +31,6 @@ tasks.named<ShadowJar>("shadowJar") {
     relocate("io.leangen.geantyref", "dev.aaengine.libs.geantyref")
     relocate("net.kyori.option", "dev.aaengine.libs.option")
     relocate("org.yaml.snakeyaml", "dev.aaengine.libs.snakeyaml")
-    relocate("kotlinx.coroutines", "dev.aaengine.libs.coroutines")
     exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/maven/**")
     exclude("module-info.class", "META-INF/versions/*/module-info.class")
     mergeServiceFiles()

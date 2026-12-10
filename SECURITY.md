@@ -23,4 +23,4 @@ Minimum controls:
 - diagnostics secret redaction
 - filesystem sandboxing
 
-See `AAENGINE_RECONSTRUCTION.md` for the detailed design.
+See `SPECIFICATION.md` for the detailed design.

@@ -23,13 +23,5 @@ include(
     "engine-core",
     "engine-paper",
     "engine-items",
-    "engine-mechanics",
-    "engine-blocks",
-    "engine-furniture",
-    "engine-recipes",
     "engine-pack",
-    "engine-fonts",
-    "engine-version-common",
-    "engine-integrations",
-    "engine-testkit",
 )
