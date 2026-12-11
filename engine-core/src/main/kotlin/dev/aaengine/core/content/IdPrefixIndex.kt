@@ -32,6 +32,21 @@ class IdPrefixIndex(
         return out.take(max)
     }
 
+    /** Diagnostic borné, sans balayage du catalogue ni correction automatique de la commande. */
+    fun correction(id: String): String? {
+        val value = id.substringAfter(':')
+        if (value.isEmpty() || value.length > 64) return null
+        val start = lowerBound(values, value)
+        if (start < values.size && values[start] == value) return valueOwners[start]
+        val candidates = ArrayList<String>(64)
+        val ns = id.substringBefore(':')
+        for (i in maxOf(0, start - 32) until minOf(values.size, start + 32)) {
+            if (valueOwners[i].substringBefore(':') == ns) candidates.add(values[i])
+        }
+        val match = dev.aaengine.core.diagnostic.Suggestions.closest(value, candidates) ?: return null
+        return "$ns:$match"
+    }
+
     private fun collect(
         sorted: Array<String>,
         owners: Array<String>?,

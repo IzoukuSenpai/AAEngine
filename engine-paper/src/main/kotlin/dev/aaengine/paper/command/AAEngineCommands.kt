@@ -311,9 +311,11 @@ class AAEngineCommands(
             return 0
         }
         val id = resolveId(ctx)
-        val entry = engine.snapshot().items[id]
+        val snapshot = engine.snapshot()
+        val entry = snapshot.items[id]
         if (entry == null) {
-            sender.sendMessage(err("Item inconnu : ${id.asString()}"))
+            val hint = snapshot.idIndex.correction(id.asString())?.let { " Vouliez-vous dire $it ?" }.orEmpty()
+            sender.sendMessage(err("Item inconnu : ${id.asString()}$hint"))
             return 0
         }
         // Borne réelle : un inventaire plein (36 piles) de cet item, quelle que soit sa taille de pile.

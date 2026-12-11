@@ -158,7 +158,8 @@ object MergeStage : PackStage {
     private val ATLAS = Regex("assets/[^/]+/atlases/[^/]+\\.json")
 
     override fun execute(ctx: PackBuildContext) {
-        val all = ctx.sources + ctx.generated + PackFile(MCMETA, Json.writeBytes(PackFormat.packMcmeta()), PackFile.GENERATED)
+        val metadata = PackFile(MCMETA, Json.writeBytes(PackFormat.packMcmeta()), PackFile.GENERATED)
+        val all = ctx.sources.asSequence() + ctx.generated.asSequence() + metadata
         for (file in all) {
             if (ATLAS.matches(file.path)) {
                 ctx.atlasVariants.getOrPut(file.path) { ArrayList() }.add(file)

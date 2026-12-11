@@ -1,5 +1,7 @@
 # AAEngine
 
+[AAItems integration and shared YAML guide](docs/aaitems.md)
+
 AAEngine is a clean-room Paper/Folia custom-content engine specification and implementation workspace.
 
 Implemented so far:

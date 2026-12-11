@@ -8,6 +8,15 @@ class IdPrefixIndexTest {
     private val index = IdPrefixIndex(listOf("demo:ruby", "aaengine:forest_axe", "aaengine:ruby", "other:forest_bow", "aaengine:axe"))
 
     @Test
+    fun `correction bornee et namespace`() {
+        assertEquals("aaengine:forest_axe", index.correction("aaengine:forest_ax"))
+        assertEquals("demo:ruby", index.correction("demo:rubi"))
+        assertEquals("aaengine:ruby", index.correction("other:ruby"))
+        assertEquals(null, index.correction("demo:completely_unrelated"))
+        assertEquals(null, IdPrefixIndex(emptyList()).correction("demo:rubi"))
+    }
+
+    @Test
     fun `prefixe complet et valeur seule`() {
         assertEquals(listOf("aaengine:axe", "aaengine:forest_axe", "aaengine:ruby"), index.suggest("aaengine:", 10))
         assertEquals(listOf("aaengine:forest_axe", "other:forest_bow"), index.suggest("forest", 10))
